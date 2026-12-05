@@ -1,5 +1,4 @@
 -- Row-Level Security (RLS) Policies for Supabase Cloud & Local PostgreSQL Compatibility
--- Follows Supabase RLS security & performance best practices:
 -- 1. Explicit GRANTs on public schema tables for Data API exposure.
 -- 2. All 15 canonical philosophical/taxonomy tables are strictly read-only for anon; zero DELETE allowed for anon anywhere.
 -- 3. Validated interactive workbench actions (recording audited AI runs, registering provenance-backed references, updating thesis hypotheses) are permitted via constrained RLS policies so no service_role secret key needs to be exposed.
@@ -12,17 +11,21 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'authenticated') then
     create role authenticated nologin;
   end if;
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'auth' and p.proname = 'uid'
+  ) then
+    create schema if not exists auth;
+    execute $fn$
+      create function auth.uid()
+      returns uuid
+      language sql
+      stable
+      as 'select nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid;'
+    $fn$;
+  end if;
 end
-$$;
-
-create schema if not exists auth;
-
-create or replace function auth.uid()
-returns uuid
-language sql
-stable
-as $$
-  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
 
 grant usage on schema public to anon, authenticated;
@@ -71,9 +74,9 @@ begin
 end
 $$;
 
--- Scoped workbench policies for publishable-key API routes (no DELETE granted to anon)
+grant usage, select on all sequences in schema public to anon, authenticated;
+
 grant insert on public.agent_analysis_runs to anon;
-grant usage, select on sequence public.agent_analysis_runs_id_seq to anon, authenticated;
 drop policy if exists agent_runs_workbench_insert on public.agent_analysis_runs;
 create policy agent_runs_workbench_insert
   on public.agent_analysis_runs
@@ -82,7 +85,6 @@ create policy agent_runs_workbench_insert
   with check (char_length(trim(query_prompt)) >= 5);
 
 grant insert on public.bibliographic_references to anon;
-grant usage, select on sequence public.bibliographic_references_id_seq to anon, authenticated;
 drop policy if exists bib_refs_workbench_insert on public.bibliographic_references;
 create policy bib_refs_workbench_insert
   on public.bibliographic_references
