@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -30,9 +31,13 @@ export function getSupabaseClient(): SupabaseClient {
 
 async function initPgliteInstance(customDataDir?: string): Promise<PGlite> {
   const isTest = Boolean(process.env.VITEST) || customDataDir === "memory://";
+  const isServerless = Boolean(process.env.VERCEL);
   const targetDir = isTest
     ? undefined
-    : customDataDir || path.join(process.cwd(), "data", "pglite");
+    : customDataDir ||
+      (isServerless
+        ? path.join(os.tmpdir(), "phenomenology-atlas-pglite")
+        : path.join(process.cwd(), "data", "pglite"));
 
   if (targetDir) {
     fs.mkdirSync(targetDir, { recursive: true });

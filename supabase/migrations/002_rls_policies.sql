@@ -1,5 +1,8 @@
 -- Row-Level Security (RLS) Policies for Supabase Cloud & Local PostgreSQL Compatibility
--- Wraps auth checks in scalar subqueries per Supabase RLS performance best practices.
+-- Follows Supabase RLS security & performance best practices:
+-- 1. Explicit GRANTs on public schema tables for Data API exposure.
+-- 2. All 15 canonical philosophical/taxonomy tables are strictly read-only for anon; zero DELETE allowed for anon anywhere.
+-- 3. Validated interactive workbench actions (recording audited AI runs, registering provenance-backed references, updating thesis hypotheses) are permitted via constrained RLS policies so no service_role secret key needs to be exposed.
 
 do $$
 begin
@@ -21,6 +24,8 @@ stable
 as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
+
+grant usage on schema public to anon, authenticated;
 
 do $$
 declare
@@ -65,3 +70,31 @@ begin
   end loop;
 end
 $$;
+
+-- Scoped workbench policies for publishable-key API routes (no DELETE granted to anon)
+grant insert on public.agent_analysis_runs to anon;
+grant usage, select on sequence public.agent_analysis_runs_id_seq to anon, authenticated;
+drop policy if exists agent_runs_workbench_insert on public.agent_analysis_runs;
+create policy agent_runs_workbench_insert
+  on public.agent_analysis_runs
+  for insert
+  to anon
+  with check (char_length(trim(query_prompt)) >= 5);
+
+grant insert on public.bibliographic_references to anon;
+grant usage, select on sequence public.bibliographic_references_id_seq to anon, authenticated;
+drop policy if exists bib_refs_workbench_insert on public.bibliographic_references;
+create policy bib_refs_workbench_insert
+  on public.bibliographic_references
+  for insert
+  to anon
+  with check (char_length(trim(verification_provenance)) >= 3);
+
+grant update (student_working_hypothesis, status) on public.research_questions to anon;
+drop policy if exists rq_workbench_update on public.research_questions;
+create policy rq_workbench_update
+  on public.research_questions
+  for update
+  to anon
+  using (true)
+  with check (char_length(trim(student_working_hypothesis)) >= 15);
